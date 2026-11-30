@@ -1,6 +1,6 @@
 import sys
 import json
-import config
+import toy_project1127.root_config as root_config
 from datetime import datetime
 
 print("PYTHON FINAL PROJECT")
@@ -55,7 +55,7 @@ while (run) :
     print("=== 파이썬 스마트 스토어 & 학습 매니저 ===")
     print("1. 상품 목록 보기 2. 주문 담기 및 견적 계산, 3. 수량 일괄 정산 리포트, 4. 보유 vs 관심 상품 비교, 5. 주문 내역 및 저장 불러오기, 6. 회원 프로필 7. 추가 메모 등록, 0.종료")
     userSelectedNum = int(input("번호를 선택하세요."))
-    if userSelectedNum == config.PRODUCT_LIST :
+    if userSelectedNum == root_config.PRODUCT_LIST :
         list = []
         list = sorted(items, key =lambda item: item['price'], reverse=True)
         
@@ -71,7 +71,7 @@ while (run) :
         print("추천 TOP3") 
         print(list[:3])
         
-    elif userSelectedNum == config.ADD_TO_CART :
+    elif userSelectedNum == root_config.ADD_TO_CART :
         is_member = False
 
         inputUserName = input("사용자 이름을 입력하세요: ").strip()
@@ -156,11 +156,11 @@ while (run) :
                     purchase_list = []
                     break
 
-    elif userSelectedNum == config.BULK_QUANTITY_SETTLEMENT :
+    elif userSelectedNum == root_config.BULK_QUANTITY_SETTLEMENT :
        report = {str(i+1):v for i, v in enumerate(transaction_history)}
        print(report) 
 
-    elif userSelectedNum == config.OWNED_VS_WATCHLIST : 
+    elif userSelectedNum == root_config.OWNED_VS_WATCHLIST : 
         print("보유 vs 관심 상품 비교")
         print("========================")
         
@@ -176,7 +176,7 @@ while (run) :
         print("모두 합친 물품")
         print(sorted(owned_items|wish_items)) 
 
-    elif userSelectedNum == config.SAVE_AND_LOAD : 
+    elif userSelectedNum == root_config.SAVE_AND_LOAD : 
         print("===주문 내역 정산===")
 
         userLevel = ""
@@ -195,13 +195,13 @@ while (run) :
         text = json.dumps(data, ensure_ascii=False)
         print(json.loads(text))
 
-    elif userSelectedNum == config.USER_PROFILE :
+    elif userSelectedNum == root_config.USER_PROFILE :
         print("====매장 좌표====")
         location = ("서울","종로")
         x ,y = location
         print(x, y)
 
-    elif userSelectedNum == config.MEMO:
+    elif userSelectedNum == root_config.MEMO:
 
         while (True) :
             memoNum = int(input("1. 메모 남기기, 2. 메모확인, 0. 종료"))
@@ -222,7 +222,7 @@ while (run) :
                 print("메모 쓰기를 종료합니다.")
                 break   
 
-    elif userSelectedNum == config.EXIT:    
+    elif userSelectedNum == root_config.EXIT:    
         print("종료합니다.")
         login_id = ""
         run = False
