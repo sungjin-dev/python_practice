@@ -1,14 +1,26 @@
 from pathlib import Path
 import streamlit as st
 import pandas as pd
+import config as cf
 from common import parse_sales, summarize
-from sql_db import insert_sales, insert_cart_order,get_products
+from sql_db import (
+    sync_csv, 
+    insert_cart_order,
+    get_products, 
+    get_household_budget, 
+    init_db, 
+    check_order_details)
 from datetime import datetime
 import sqlite3
 
 conn = sqlite3.connect("customer.db")
 
 cursor = conn.cursor()
+
+init_db(conn)
+
+with open(cf.CSV_PATH, "rb") as f:
+    raw = f.read()
 
 st.set_page_config(page_title="미니 POS & 매출 대시보드", layout="wide")
 st.title("🏪올인원 미니 POS & 매출 분석기")
@@ -38,6 +50,7 @@ base_rows = []
 try:
     if uploaded :
         base_rows = parse_sales(uploaded.getvalue()) 
+        count = sync_csv(base_rows, uploaded.name)
         st.sidebar.success(f"CSV에서 {len(base_rows)}행을 불러왔습니다.")  
     elif path_check.exists():  # 파일 실존 여부 확인할 때는 exists()
         base_rows = parse_sales(path_check.read_bytes())
@@ -47,8 +60,6 @@ try:
             {"product": "pen", "quantity": 5, "price": 1500, "date": "2026-11-25"}]
 except ValueError as exc:
     st.error(str(exc))  
-
-insert_sales(base_rows)
 
 all_rows = base_rows + st.session_state.pos_orders
 
@@ -185,28 +196,32 @@ with tab4 :
 
     st.title("월별 가계부")
 
-    budget_info = st.session_state.pos_orders
-
-    if not budget_info:
-        st.error("아직 소비가 없습니다.")
-    else :
-        df = pd.DataFrame(budget_info)
-        df["consume"] = df["quantity"] * df["price"]
-
-        monthly = df.groupby("month")["consume"].sum()
-        # st.bar_chart(df.set_index("month")["consume"])
-        st.bar_chart(monthly)
-        st.dataframe(df, hide_index = True)
-
-        if not monthly.empty:
-            max_month = monthly.idxmax()
-            max_amount = monthly.max()
-
-            st.metric(
-                "최대 소비 월",
-                f"{max_month} ({max_amount:,}원)"
+    if check_order_details(conn):
+        data = get_household_budget()
+        df = pd.DataFrame(
+                data,
+                columns=["order_month", "total_sales", "total_quantity"]
             )
-
+            
+        st.bar_chart(data)
+        st.dataframe(df, hide_index = True)
+    
+        max_month = df.loc[df["total_sales"].idxmax()]
+        #반환받은 인덱스를 loc에 전달,  total_sales 컬럼에서 최댓값을 가진 행의 인덱스 번호를 반환
+        # 코드	의미
+        # df.loc[3]	인덱스 3의 행 전체
+        # df.loc[3, "order_month"]	인덱스 3의 order_month 값
+        # df.loc[:, "total_sales"]	모든 행의 total_sales
+        # df.loc[df["total_sales"] > 200000]	소비액이 20만 원 초과인 행
+        st.metric(
+            label="최대 소비월",
+            value=max_month["order_month"],
+            delta=f"{max_month['total_sales']:,}원"
+        )
+    
+    else :
+        st.error("데이터가 존재하지 않습니다.")
+       
 with tab5 :       
     st.header("할일 목록")
     if "todos" not in st.session_state:

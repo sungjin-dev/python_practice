@@ -3,81 +3,86 @@ import sqlite3
 
 conn = sqlite3.connect(cf.DB_PATH)
 
-def get_connection():
+def get_connection():  # 여기 한 곳에만
     conn = sqlite3.connect(cf.DB_PATH)
-    conn.execute("PRAGMA foreign_keys = ON")   # 여기 한 곳에만
-    return conn
+    conn.execute("PRAGMA foreign_keys = ON")   
+    # PRAGMA는 SQLite의 데이터베이스 설정이나 내부 동작을 조회·변경하기 위한 명령어
+    return conn  # 재사용 할 수 있게 객체 반환
 
-def insert_sales(rows):
+def init_db(conn):
+
+    cursor = conn.cursor()
+
+   # 1. 상품 테이블
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS products (
+            product_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            product_name TEXT NOT NULL,
+            price INTEGER NOT NULL
+        )
+    """)
+
+      # 2. 주문 테이블
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS orders (
+            order_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            order_date TEXT NOT NULL
+        )
+    """)
+
+    # 3. 주문 상세 테이블
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS order_details (
+            detail_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            order_id INTEGER NOT NULL,
+            product_id INTEGER NOT NULL,
+            quantity INTEGER NOT NULL,
+            unit_price INTEGER NOT NULL,
+            FOREIGN KEY (order_id) REFERENCES orders(order_id),
+            FOREIGN KEY (product_id) REFERENCES products(product_id)
+        )
+    """)
+    conn.commit()
+
+def sync_csv(rows, source_name):
 
     conn = sqlite3.connect(cf.DB_PATH) 
     try:
-        cursor = conn.cursor()
-
-# 1. 상품 테이블
-        cursor.execute("""
-            CREATE TABLE IF NOT EXISTS products (
-                product_id INTEGER PRIMARY KEY AUTOINCREMENT,
-                product_name TEXT NOT NULL,
-                price INTEGER NOT NULL
+        with conn :  # 성공하면 commit, 예외가 나면 rollback
+            conn.execute(
+                "CREATE TABLE IF NOT EXISTS import_log (source TEXT PRIMARY KEY)"
             )
-        """)
-        
-        # 2. 주문 테이블
-        cursor.execute("""
-            CREATE TABLE IF NOT EXISTS orders (
-                order_id INTEGER PRIMARY KEY AUTOINCREMENT,
-                order_date TEXT NOT NULL
+            cur = conn.execute(
+                "INSERT OR IGNORE INTO import_log (source) VALUES(?)", (source_name,)
             )
-        """)
+            if cur.rowcount == 0: # 이미 가져온 파일
+                return 0
 
-        # 3. 주문 상세 테이블
-        cursor.execute("""
-            CREATE TABLE IF NOT EXISTS order_details (
-                detail_id INTEGER PRIMARY KEY AUTOINCREMENT,
-                order_id INTEGER NOT NULL,
-                product_id INTEGER NOT NULL,
-                quantity INTEGER NOT NULL,
-                unit_price INTEGER NOT NULL,
-                FOREIGN KEY (order_id) REFERENCES orders(order_id),
-                FOREIGN KEY (product_id) REFERENCES products(product_id)
-            )
-        """)
+            count = 0
 
+            for row in rows:
+                price = int(row["price"])
+                found = conn.execute(
+                    "SELECT product_id FROM products WHERE product_name = ?",
+                    (row["product"],)).fetchone()
+                if found:
+                    product_id = found[0]
+                else:
+                    product_id = conn.execute(
+                        "INSERT INTO products (product_name, price) VALUES (?, ?)",
+                        (row["product"], price)).lastrowid
+                 # 주문
+                order_id = conn.execute(
+                                "INSERT INTO orders (order_date) VALUES (?)",
+                                (row["date"],)).lastrowid
 
-        for row in rows:
-            price = int(row["price"])
-        cursor.execute(
-                "SELECT product_id FROM products WHERE product_name = ?",
-                (row["product"],))
-        found = cursor.fetchone()  
-# 상품이 있으면:  (1,)     ← 컬럼이 하나여도 튜플,  상품이 없으면:  None
-# fetchone()	(1,)	None
-# fetchall()	[(1,), (2,)] (튜플의 리스트)
-        if found:
-            product_id = found[0]
-        else:
-            cursor.execute(
-                "INSERT INTO products (product_name, price) VALUES (?, ?)",
-                (row["product"], price))
-            product_id = cursor.lastrowid
-
-        # 주문
-        cursor.execute(
-            "INSERT INTO orders (order_date) VALUES (?)",
-            (row["date"],))
-        order_id = cursor.lastrowid
-
-        # 주문 상세
-        cursor.execute("""
-            INSERT INTO order_details (order_id, product_id, quantity, unit_price)
-            VALUES (?, ?, ?, ?)
-        """, (order_id, product_id, int(row["quantity"]), price))
-
-        conn.commit()
-    except Exception:
-        conn.rollback()
-        raise
+                # 주문 상세
+                conn.execute("""
+                    INSERT INTO order_details (order_id, product_id, quantity, unit_price)
+                    VALUES (?, ?, ?, ?)
+                """, (order_id, product_id, int(row["quantity"]), price))
+                count +=1
+            return count
     finally:
         conn.close()
 
@@ -120,3 +125,31 @@ def get_products():
         return {name: price for name, price in rows}   # {"book": 12000, "pen": 1500}
     finally:
         conn.close()
+
+def get_household_budget():
+    conn = get_connection()
+    cursor = conn.cursor()
+
+    cursor.execute(
+            """SELECT 
+                SUBSTR(B.date, 1, 7) AS order_month,
+                SUM(A.unit_price*A.quantity) AS total_sale
+            FROM order_details AS A
+            JOIN orders AS B
+                ON A.order_id = B.order_id
+            GROUP BY SUBSTR(B.date, 1, 7)
+            ORDER BY order_month""") 
+        
+    rows = cursor.fetchall()
+    return rows
+
+def check_order_details(conn):
+    cursor = conn.cursor()
+
+    cursor.execute("""
+        SELECT EXISTS (
+            SELECT 1 FROM order_details
+        )
+    """)
+
+    return bool(cursor.fetchone()[0])
