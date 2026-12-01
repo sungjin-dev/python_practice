@@ -75,20 +75,22 @@ with tab1:
 
     left, right = st.columns([1.2,1])
 
-    st.header("상세 거래 내역")
-    st.dataframe(filtered)
+    with left:
+        st.subheader("상세 거래 내역")
+        st.dataframe(filtered)
 
-    if filtered:
-        df = pd.DataFrame(filtered)
-        df["subtotal"] = df["quantity"] * df["price"]
-        st.dataframe(df, use_container_width = True, hide_index = True)
-    else:
-        st.info("표시할 데이터가 없습니다.")
+        if filtered:
+            df = pd.DataFrame(filtered)
+            df["subtotal"] = df["quantity"] * df["price"]
+            st.dataframe(df, use_container_width = True, hide_index = True)
+        else:
+            st.info("표시할 데이터가 없습니다.")
+            
+    with right:
+        st.subheader("상품별 매출 비중")
 
-    st.header("상품별 매출 비중")
-
-    if filtered_summary["by_product"] :
-        st.bar_chart(filtered_summary["by_product"])
+        if filtered_summary["by_product"] :
+            st.bar_chart(filtered_summary["by_product"])
 
 with tab2 :
     st.header("신규 현장 주문 등록")
