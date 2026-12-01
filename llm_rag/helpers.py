@@ -46,6 +46,7 @@ def direct_answer(question, client=None): # 일반적인 LLM호출
     finally:
         if owned:
             client.close()
+            
 
 def sample_documents():
     files = sorted(
