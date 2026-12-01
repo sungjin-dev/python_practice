@@ -1,9 +1,7 @@
 import config as cf
 import sqlite3
 
-conn = sqlite3.connect(cf.DB_PATH)
-
-def get_connection():  # 여기 한 곳에만
+def get_connection():  
     conn = sqlite3.connect(cf.DB_PATH)
     conn.execute("PRAGMA foreign_keys = ON")   
     # PRAGMA는 SQLite의 데이터베이스 설정이나 내부 동작을 조회·변경하기 위한 명령어
@@ -46,7 +44,8 @@ def init_db(conn):
 
 def sync_csv(rows, source_name):
 
-    conn = sqlite3.connect(cf.DB_PATH) 
+    conn =get_connection()
+
     try:
         with conn :  # 성공하면 commit, 예외가 나면 rollback
             conn.execute(
@@ -122,34 +121,34 @@ def get_products():
     conn = get_connection()
     try:
         rows = conn.execute("SELECT product_name, price FROM products").fetchall()
-        return {name: price for name, price in rows}   # {"book": 12000, "pen": 1500}
+        return {name: price for name, price in rows}   
     finally:
         conn.close()
 
 def get_household_budget():
     conn = get_connection()
-    cursor = conn.cursor()
-
-    cursor.execute(
-            """SELECT 
-                SUBSTR(B.date, 1, 7) AS order_month,
-                SUM(A.unit_price*A.quantity) AS total_sale
+    try:
+        return conn.execute("""
+            SELECT
+                SUBSTR(B.order_date, 1, 7) AS order_month,
+                SUM(A.unit_price * A.quantity) AS total_sales,
+                SUM(A.quantity) AS total_quantity
             FROM order_details AS A
-            JOIN orders AS B
-                ON A.order_id = B.order_id
-            GROUP BY SUBSTR(B.date, 1, 7)
-            ORDER BY order_month""") 
-        
-    rows = cursor.fetchall()
-    return rows
+            JOIN orders AS B ON A.order_id = B.order_id
+            GROUP BY order_month
+            ORDER BY order_month""").fetchall()
+    finally:
+        conn.close()
 
-def check_order_details(conn):
-    cursor = conn.cursor()
-
-    cursor.execute("""
-        SELECT EXISTS (
-            SELECT 1 FROM order_details
-        )
-    """)
-
-    return bool(cursor.fetchone()[0])
+def load_sales():
+    conn = get_connection()
+    try:
+        rows = conn.execute("""
+            SELECT P.product_name, D.quantity, D.unit_price, O.order_date
+            FROM order_details AS D
+            JOIN orders AS O ON D.order_id = O.order_id
+            JOIN products AS P ON D.product_id = P.product_id
+            ORDER BY O.order_date""").fetchall()
+        return [dict(product=p, quantity=q, price=u, date=d) for p, q, u, d in rows]
+    finally:
+            conn.close() 

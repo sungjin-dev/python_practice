@@ -8,38 +8,27 @@ from sql_db import (
     insert_cart_order,
     get_products, 
     get_household_budget, 
-    init_db, 
-    check_order_details)
+    init_db,
+    load_sales,
+    get_connection)
 from datetime import datetime
-import sqlite3
-
-conn = sqlite3.connect("customer.db")
-
-cursor = conn.cursor()
-
-init_db(conn)
-
-with open(cf.CSV_PATH, "rb") as f:
-    raw = f.read()
 
 st.set_page_config(page_title="미니 POS & 매출 대시보드", layout="wide")
+
+conn = get_connection()
+init_db(conn)
+conn.close()
+
 st.title("🏪올인원 미니 POS & 매출 분석기")
 st.write("**학습 목표**: 입력(`form`), 상태 유지(`session_state`), 캐싱(`cache_data`), 데이터 시각화를 하나로 통합합니다.")
 
-if "pos_orders" not in st.session_state:
-    st.session_state.pos_orders = []
-
-if "messages" not in st.session_state:
-    default_message = {"role": "assistant", "content": "안녕하세요! '총매출', '인기상품', '주문건수' 등을 물어보세요."}
-    st.session_state.messages = [default_message]
-
 @st.cache_data(ttl=60)
-def get_cached_summary(rows):
-    return summarize(rows)
+def get_cached_sales():
+    return load_sales()
 
-if st.button("요약 캐시 초기화"):
-    st.session_state.pos_orders = []
-    st.sidebar.warning("현장 주문 내역이 초기화되었습니다.")
+if st.button("장바구니 비우기"):
+    st.session_state.cart = {}
+    st.sidebar.warning("장바구니를 비웠습니다.")
 
 uploaded = st.file_uploader("UTF-8 CSV", type=["csv"])  
 
@@ -51,6 +40,8 @@ try:
     if uploaded :
         base_rows = parse_sales(uploaded.getvalue()) 
         count = sync_csv(base_rows, uploaded.name)
+        if count:
+            get_cached_sales.clear()  # csv-> db 갱신
         st.sidebar.success(f"CSV에서 {len(base_rows)}행을 불러왔습니다.")  
     elif path_check.exists():  # 파일 실존 여부 확인할 때는 exists()
         base_rows = parse_sales(path_check.read_bytes())
@@ -61,9 +52,7 @@ try:
 except ValueError as exc:
     st.error(str(exc))  
 
-all_rows = base_rows + st.session_state.pos_orders
-
-all_summary = summarize(all_rows)
+all_rows = load_sales()
 
 tab1, tab2, tab3, tab4, tab5 = st.tabs(["📊 매출 대시보드", "💳 POS 주문 입력", "💬 매출 도우미 챗봇", "🧾​가계부 및 월간 지출", "✔️​TO-DO-LIST"])
 
@@ -75,7 +64,7 @@ with tab1:
         filtered = all_rows 
     else :
         filtered = [r for r in all_rows if r["product"] == selected]
-        
+
     filtered_summary = summarize(filtered)
 
     col1, col2, col3 = st.columns(3)
@@ -114,25 +103,19 @@ with tab2 :
         st.success(message)
 
     price_map = get_products()
-
-    # price_map = {"book": 12000, "pen": 1500}
-
-    # list(price_map)            # ["book", "pen"]        키
-    # list(price_map.keys())     # ["book", "pen"]        위와 같음
-    # list(price_map.values())   # [12000, 1500]          값
-    # list(price_map.items())    # [("book", 12000), ("pen", 1500)]  키와 값
-
-     # 1. 담기
-    p_name = st.selectbox(
+    if not price_map:
+            st.info("등록된 상품이 없습니다. CSV를 먼저 업로드하세요.")
+    else : 
+        p_name = st.selectbox(
         "상품 선택", 
         options=list(price_map.keys()))
-    with st.form("pos_form", clear_on_submit=True):
-        st.number_input("판매 단가", value=price_map[p_name], disabled=True)
-        p_qty = st.number_input("주문 수량", min_value=1, max_value=1000, value=1, step=1)
-        added = st.form_submit_button("장바구니 담기")
+        with st.form("pos_form", clear_on_submit=True):
+            st.number_input("판매 단가", value=price_map[p_name], disabled=True)
+            p_qty = st.number_input("주문 수량", min_value=1, max_value=1000, value=1, step=1)
+            added = st.form_submit_button("장바구니 담기")
 
-    if added:
-        cart[p_name] = cart.get(p_name, 0) + int(p_qty)   # 같은 상품은 수량 합산 
+        if added:
+            cart[p_name] = cart.get(p_name, 0) + int(p_qty)   # 같은 상품은 수량 합산 
 
     st.subheader("장바구니")
     if not cart:
@@ -154,18 +137,21 @@ with tab2 :
         except ValueError as e :
             st.error(str(e))
         else :
+            get_cached_sales.clear()
             st.session_state.cart = {}
             st.session_state.message = f"{order_id}번 주문이 등록되었습니다!"
             st.rerun() 
 
 with tab3 :
     st.header("데이터 기반 간단 Q&A")
+
     if "messages" not in st.session_state:
-        st.session_state.messages = []
+        default_message = [{"role": "assistant", "content": "안녕하세요! '총매출', '인기상품', '주문건수' 등을 물어보세요."}]
+        st.session_state.messages = default_message
     
     prompt = st.chat_input("매출에 대해 질문해보세요 (예: 총매출 알려줘, 가장 잘 팔린 상품은?)")
 
-    total_summary = get_cached_summary(all_rows)
+    total_summary = summarize(all_rows)
 
     if prompt and prompt.strip():  # in []  방식은 정확히 해당 문자열만 써야함
         if "총매출" in prompt or "매출" in prompt:  
@@ -182,7 +168,7 @@ with tab3 :
         else : 
             reply = "질문을 이해하지 못했습니다. **'총매출'**, **'인기 상품'**, **'판매 수량'** 키워드를 포함해 질문해 주세요!"
     else :
-        reply = "아직 질문이 없습니다."
+        reply = "안녕하세요! '총매출', '인기상품', '주문건수' 등을 물어보세요."
     
     st.session_state.messages.append({"role": "assistant", "content" : reply}) 
     st.session_state.messages = st.session_state.messages[-1:] 
@@ -196,29 +182,27 @@ with tab4 :
 
     st.title("월별 가계부")
 
-    if check_order_details(conn):
-        data = get_household_budget()
-        df = pd.DataFrame(
+    data = get_household_budget()
+    if data:
+            df = pd.DataFrame(
                 data,
                 columns=["order_month", "total_sales", "total_quantity"]
             )
-            
-        st.bar_chart(data)
-        st.dataframe(df, hide_index = True)
+            st.bar_chart(df, x="order_month", y="total_sales")
+            st.dataframe(df, hide_index=True)
     
-        max_month = df.loc[df["total_sales"].idxmax()]
-        #반환받은 인덱스를 loc에 전달,  total_sales 컬럼에서 최댓값을 가진 행의 인덱스 번호를 반환
-        # 코드	의미
-        # df.loc[3]	인덱스 3의 행 전체
-        # df.loc[3, "order_month"]	인덱스 3의 order_month 값
-        # df.loc[:, "total_sales"]	모든 행의 total_sales
-        # df.loc[df["total_sales"] > 200000]	소비액이 20만 원 초과인 행
-        st.metric(
-            label="최대 소비월",
-            value=max_month["order_month"],
-            delta=f"{max_month['total_sales']:,}원"
-        )
-    
+            max_month = df.loc[df["total_sales"].idxmax()]
+            #반환받은 인덱스를 loc에 전달,  total_sales 컬럼에서 최댓값을 가진 행의 인덱스 번호를 반환
+            # 코드	의미
+            # df.loc[3]	인덱스 3의 행 전체
+            # df.loc[3, "order_month"]	인덱스 3의 order_month 값
+            # df.loc[:, "total_sales"]	모든 행의 total_sales
+            # df.loc[df["total_sales"] > 200000]	소비액이 20만 원 초과인 행
+            st.metric(
+                label="최대 소비월",
+                value=max_month["order_month"],
+                delta=f"{max_month['total_sales']:,}원"
+            )
     else :
         st.error("데이터가 존재하지 않습니다.")
        
