@@ -1,4 +1,8 @@
 # 가상 환경 폴더 제외
-.venv/
+**/.vevn/
+**/venv/
+**/.venv/
+**/__pycache__/
+*.pyc
 
 
