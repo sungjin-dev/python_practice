@@ -1,6 +1,6 @@
 import sys
 import json
-import root_config
+import test.root_config as root_config
 from datetime import datetime
 
 print("PYTHON FINAL PROJECT")
