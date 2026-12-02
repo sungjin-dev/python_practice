@@ -7,6 +7,6 @@ print(totals)
 print(report)
 
 try :
-    quantuty = int("abc")
+    quantuty = int("abc" or "ㅗ")
 except ValueError :
-    print("정수를 입력하세요")
+    print("정수를 입력하세요") 

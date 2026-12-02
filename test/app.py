@@ -22,8 +22,11 @@ def get_catched_summary(rows):
 st.sidebar.header("⚙️ 데이터 관리")
 uploaded = st.sidebar.file_uploader("추가 매출 CSV 업로드 (UTF-8)", type=["csv"])
 
+with st.spinner("요약 캐시 초기화중"): 
+    result = get_catched_summary
+
 if st.button("요약 캐시 초기화"):
-    get_catched_summary.clear()
+    result.clear()
     st.sidebar.success("캐시를 초기화했습니다.")
 
 if st.button("POS 입력 내역 초기화"):
@@ -115,7 +118,6 @@ with tab3:
     if prompt and prompt.strip():
         st.session_state.messages.append({"role": "user", "content": prompt})
 
-        # "인기 상품 매출"처럼 겹치는 질문이 있어 인기상품을 먼저 검사
         if "인기" in prompt or "가장" in prompt or "상품" in prompt:
             if total_summary["by_product"]:
                 best = max(total_summary["by_product"].items(), key=lambda x: x[1])

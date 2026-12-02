@@ -64,15 +64,18 @@ def html_text(html):
     for element in soup(['script','style', 'nav']):
         element.decompose()
     main = soup.find('main') or soup.body or soup
-    return main.get_text(' ',strip=True)
+    return main.get_text(' ', strip=True) 
+# 코드	결과
+# get_text()	안녕하세요반갑습니다
+# get_text(' ')	안녕하세요 반갑습니다
 
 def fetch_example_web():
-    import requests
+    import requests # 동기적 호출
     response = requests.get('http://example.com', timeout=10)
     response.raise_for_status()
     return html_text(response.text)
 
-def make_model(mode):
+def make_models(mode):
     if mode == 'demo':
         return MockLLM(max_tokens=48), MockEmbedding(embed_dim=8)
     if mode != 'live':
@@ -82,6 +85,9 @@ def make_model(mode):
         raise ValueError('API 키와 모델 이름을 설정하세요.')
     from llama_index.llms.openai import OpenAI as LiamaOpenAI
     from llama_index.embeddings.openai import OpenAIEmbedding
+    # demo 모드에서는 실제 OpenAI 연동 패키지를 불러오는 작업 회피
+    # 일종의 효율적 사용을 위한 생명주기 조절
+    
     llm = LiamaOpenAI(model=config['model'], api_key=config['key'],
                       timeout=20.0, max_retries = 1)
     embed = OpenAIEmbedding(model='text-embedding-3-small', api_key=config['key'],
@@ -97,7 +103,7 @@ def build_index(documents, embed):
     )
 
 def build_engine(documents, mode = 'demo'):
-    llm, embed = make_model(mode)
+    llm, embed = make_models(mode)  # live인경우는 여기로 빠짐
     index = build_index(documents, embed)
     qa = PromptTemplate(
         'Answer in Korean using only the evidence below.'

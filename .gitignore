@@ -1,10 +1,11 @@
 # 가상 환경 폴더 제외
-**/.venv/
-**/.vevn/
-**/__pycache__/
-*.pyc
+/.venv/
+/.vevn/
+/__pycache__/
+.pyc
 
 .env
 .env.*
 !.env.example
 
+.streamlit/secrets.toml 
